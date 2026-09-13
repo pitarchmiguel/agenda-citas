@@ -170,6 +170,7 @@ const TEMPLATE_LABEL: Record<string, string> = {
   cita_cancelada: "Aviso de cancelación",
   recordatorio_24h: "Recordatorio 24 h antes",
   recordatorio_2h: "Recordatorio 2 h antes",
+  recordatorio_cita: "Recordatorio de cita",
 };
 
 export async function getAppointmentTimelineAction(id: string): Promise<Result<TimelineEntry[]>> {
@@ -238,7 +239,7 @@ export async function getAppointmentTimelineAction(id: string): Promise<Result<T
         if (m.read_at) list.push({ id: `${m.id}-r`, at: m.read_at, kind: "read", title: `${label}: leído por el cliente` });
       } else {
         const body = m.body ?? "";
-        const isButton = ["Confirmar", "Cambiar", "Cancelar"].includes(body);
+        const isButton = ["Confirmar", "Cambiar", "Cambiar cita", "Cancelar"].includes(body);
         list.push({
           id: m.id,
           at: m.created_at,
