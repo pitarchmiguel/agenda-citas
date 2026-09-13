@@ -7,7 +7,7 @@ import { createClient } from "@/lib/supabase/server";
 import { getSettings, getServices, getCurrentProfile } from "@/lib/data";
 import { getFreeSlots, parseOpeningHours } from "@/lib/availability";
 import { busyIntervals, createAppointment, rescheduleAppointment, setAppointmentStatus, ConflictError } from "@/lib/appointments";
-import { normalizePhone, zonedToUtc } from "@/lib/format";
+import { fmtDateTime, normalizePhone, zonedToUtc } from "@/lib/format";
 
 type Result<T = undefined> = { ok: true; data: T } | { ok: false; error: string };
 
@@ -153,4 +153,105 @@ export async function updateAppointmentNotesAction(raw: { id: string; notes: str
 
 export async function listServicesAction() {
   return getServices();
+}
+
+/* ---------------- Registro cronológico de una cita ---------------- */
+export type TimelineEntry = {
+  id: string;
+  at: string;
+  kind: "created" | "sent" | "delivered" | "read" | "failed" | "reply" | "button" | "confirmed" | "rescheduled" | "cancelled" | "completed" | "no_show" | "note";
+  title: string;
+  detail?: string;
+};
+
+const TEMPLATE_LABEL: Record<string, string> = {
+  cita_creada: "Confirmación de cita",
+  cita_reprogramada: "Aviso de cambio de cita",
+  cita_cancelada: "Aviso de cancelación",
+  recordatorio_24h: "Recordatorio 24 h antes",
+  recordatorio_2h: "Recordatorio 2 h antes",
+};
+
+export async function getAppointmentTimelineAction(id: string): Promise<Result<TimelineEntry[]>> {
+  try {
+    const appointmentId = z.string().uuid().parse(id);
+    const supabase = await createClient();
+    const [events, messages, profiles, settings] = await Promise.all([
+      supabase.from("appointment_events").select("*").eq("appointment_id", appointmentId).order("created_at"),
+      supabase.from("messages").select("*").eq("appointment_id", appointmentId).order("created_at"),
+      supabase.from("profiles").select("id, full_name"),
+      getSettings(),
+    ]);
+    const names = new Map((profiles.data ?? []).map((p) => [p.id, p.full_name]));
+    const tz = settings.timezone;
+    const who = (actor: string, actorId: string | null) =>
+      actor === "client" ? "el cliente" : actor === "staff" ? (actorId && names.get(actorId)) || "el equipo" : "el sistema";
+
+    const list: TimelineEntry[] = [];
+    for (const e of events.data ?? []) {
+      const payload = (e.payload ?? {}) as Record<string, unknown>;
+      switch (e.type) {
+        case "created":
+          list.push({ id: e.id, at: e.created_at, kind: "created", title: `Cita creada por ${who(e.actor, e.actor_id)}` });
+          break;
+        case "confirmed":
+          list.push({ id: e.id, at: e.created_at, kind: "confirmed", title: `Confirmada por ${who(e.actor, e.actor_id)}` });
+          break;
+        case "rescheduled": {
+          const from = typeof payload.from === "string" ? payload.from : null;
+          const to = typeof payload.to === "string" ? payload.to : null;
+          list.push({
+            id: e.id,
+            at: e.created_at,
+            kind: "rescheduled",
+            title: `Cita cambiada por ${who(e.actor, e.actor_id)}`,
+            detail: from && to ? `De ${fmtDateTime(from, tz)} a ${fmtDateTime(to, tz)}` : undefined,
+          });
+          break;
+        }
+        case "cancelled":
+          list.push({ id: e.id, at: e.created_at, kind: "cancelled", title: `Cancelada por ${who(e.actor, e.actor_id)}` });
+          break;
+        case "completed":
+          list.push({ id: e.id, at: e.created_at, kind: "completed", title: "Marcada como completada" });
+          break;
+        case "no_show":
+          list.push({ id: e.id, at: e.created_at, kind: "no_show", title: "El cliente no se presentó" });
+          break;
+        case "note":
+          list.push({ id: e.id, at: e.created_at, kind: "note", title: typeof payload.note === "string" ? payload.note : "Actualizada" });
+          break;
+        default:
+          break; // reminder_sent: lo cubre el propio mensaje
+      }
+    }
+
+    for (const m of messages.data ?? []) {
+      if (m.direction === "out") {
+        const label = (m.template_name && TEMPLATE_LABEL[m.template_name]) || "Mensaje";
+        if (m.status === "failed") {
+          list.push({ id: m.id, at: m.created_at, kind: "failed", title: `${label}: no se pudo enviar`, detail: m.error ?? undefined });
+          continue;
+        }
+        list.push({ id: m.id, at: m.created_at, kind: "sent", title: `${label} enviado por WhatsApp`, detail: m.body ?? undefined });
+        if (m.delivered_at) list.push({ id: `${m.id}-d`, at: m.delivered_at, kind: "delivered", title: `${label}: entregado en el móvil` });
+        if (m.read_at) list.push({ id: `${m.id}-r`, at: m.read_at, kind: "read", title: `${label}: leído por el cliente` });
+      } else {
+        const body = m.body ?? "";
+        const isButton = ["Confirmar", "Cambiar", "Cancelar"].includes(body);
+        list.push({
+          id: m.id,
+          at: m.created_at,
+          kind: isButton ? "button" : "reply",
+          title: isButton ? `El cliente pulsó «${body}»` : "Respuesta del cliente",
+          detail: isButton ? undefined : body,
+        });
+      }
+    }
+
+    list.sort((a, b) => a.at.localeCompare(b.at));
+    return { ok: true, data: list };
+  } catch (e) {
+    return fail(e);
+  }
 }

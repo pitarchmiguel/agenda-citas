@@ -6,6 +6,7 @@ import { SIDEBAR_COOKIE } from "@/components/shell/nav-items";
 import { BottomNav } from "@/components/shell/bottom-nav";
 import { MobileHeader } from "@/components/shell/mobile-header";
 import { AppointmentSheetProvider } from "@/components/agenda/appointment-sheet-provider";
+import { RealtimeRefresh } from "@/components/common/realtime-refresh";
 
 export default async function AppLayout({ children }: LayoutProps<"/">) {
   const [profile, settings, services, cookieStore] = await Promise.all([getCurrentProfile(), getSettings(), getServices(), cookies()]);
@@ -16,6 +17,7 @@ export default async function AppLayout({ children }: LayoutProps<"/">) {
 
   return (
     <AppointmentSheetProvider services={services} timezone={settings.timezone} businessName={settings.business_name}>
+      <RealtimeRefresh timezone={settings.timezone} />
       <div className="flex min-h-dvh">
         <Sidebar businessName={settings.business_name} user={user} defaultCollapsed={sidebarCollapsed} />
         <div className="flex min-w-0 flex-1 flex-col">
