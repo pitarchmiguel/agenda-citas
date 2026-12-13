@@ -4,6 +4,26 @@ Panel para un negocio: agenda, clientes con historial, recordatorios automático
 
 **Stack:** Next.js 16 (App Router) · Tailwind v4 + shadcn/ui · Supabase (Postgres, Auth, RLS) · Meta WhatsApp Cloud API · Google Calendar API · Vercel (Cron).
 
+## Capturas
+
+| Hoy | Agenda |
+| --- | --- |
+| ![Hoy](docs/screenshots/01-hoy.jpg) | ![Agenda](docs/screenshots/02-agenda.jpg) |
+
+| Clientes | Ficha de cliente |
+| --- | --- |
+| ![Clientes](docs/screenshots/03-clientes.jpg) | ![Ficha de cliente](docs/screenshots/04-cliente-detalle.jpg) |
+
+| Ajustes |
+| --- |
+| ![Ajustes](docs/screenshots/05-ajustes.jpg) |
+
+**Móvil**
+
+| Hoy | Agenda | Clientes |
+| --- | --- | --- |
+| <img src="docs/screenshots/06-movil-hoy.jpg" width="260" alt="Hoy en móvil"> | <img src="docs/screenshots/07-movil-agenda.jpg" width="260" alt="Agenda en móvil"> | <img src="docs/screenshots/08-movil-clientes.jpg" width="260" alt="Clientes en móvil"> |
+
 ---
 
 ## 1. Puesta en marcha local
