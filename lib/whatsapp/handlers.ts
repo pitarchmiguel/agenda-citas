@@ -38,7 +38,17 @@ export async function handleWebhook(db: Db, body: WebhookBody) {
 }
 
 async function handleStatus(db: Db, s: WebhookStatus) {
-  const patch: Database["public"]["Tables"]["messages"]["Update"] = { status: s.status };
+  const at = new Date(Number(s.timestamp) * 1000 || Date.now()).toISOString();
+  const patch: Database["public"]["Tables"]["messages"]["Update"] = {};
+  // Los estados pueden llegar desordenados: no retroceder de "read" a "delivered"
+  const { data: current } = await db.from("messages").select("status").eq("wa_message_id", s.id).maybeSingle();
+  const rank: Record<string, number> = { sent: 1, delivered: 2, read: 3, failed: 4 };
+  if ((rank[s.status] ?? 0) >= (rank[current?.status ?? ""] ?? 0)) patch.status = s.status;
+  if (s.status === "delivered") patch.delivered_at = at;
+  if (s.status === "read") {
+    patch.read_at = at;
+    patch.delivered_at = patch.delivered_at ?? at;
+  }
   if (s.status === "failed") patch.error = s.errors?.map((e) => e.message ?? e.title).filter(Boolean).join("; ") || "failed";
   await db.from("messages").update(patch).eq("wa_message_id", s.id);
 }

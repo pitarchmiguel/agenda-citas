@@ -3,7 +3,8 @@
 import { useMemo, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
-import { AlertTriangle, CalendarClock, Check, Clock, Loader2, MessageCircle, Phone, StickyNote, X } from "lucide-react";
+import { AlertTriangle, CalendarClock, Check, Clock, History, Loader2, MessageCircle, Phone, StickyNote, X } from "lucide-react";
+import { AppointmentTimeline } from "./appointment-timeline";
 import { createAppointmentAction, rescheduleAppointmentAction, setAppointmentStatusAction, updateAppointmentNotesAction } from "@/app/actions/appointments";
 import type { Service } from "@/lib/supabase/database.types";
 import { ResponsiveSheet } from "@/components/common/responsive-sheet";
@@ -308,6 +309,9 @@ function EditView({
                   rows={2}
                   placeholder="Añade una nota…"
                 />
+              </Section>
+              <Section label="Registro de la cita" icon={History}>
+                <AppointmentTimeline appointmentId={a.id} timezone={timezone} refreshKey={a.updated_at} />
               </Section>
               {a.client && (
                 <Button variant="ghost" className="justify-start text-muted-foreground" asChild>

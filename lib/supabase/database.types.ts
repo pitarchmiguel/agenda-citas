@@ -112,6 +112,8 @@ type MessageRow = {
   body: string | null;
   status: string;
   error: string | null;
+  delivered_at: string | null;
+  read_at: string | null;
   created_at: string;
 };
 
@@ -268,6 +270,8 @@ export type Database = {
           | "body"
           | "status"
           | "error"
+          | "delivered_at"
+          | "read_at"
           | "created_at"
         >;
         Update: Partial<MessageRow>;

@@ -3,8 +3,24 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database, Settings } from "@/lib/supabase/database.types";
 import { env } from "@/lib/env";
 import { fmtDate, fmtTime } from "@/lib/format";
-import { sendTemplate, sendText } from "./client";
-import { buildComponents, TEMPLATES, type TemplateKey, type TemplateVars } from "./templates";
+import { sendTemplate, sendText, WhatsAppError } from "./client";
+import { BUTTON_PAYLOAD, buildComponents, TEMPLATES, type TemplateKey, type TemplateVars } from "./templates";
+
+/**
+ * Plantilla de respaldo mientras Meta aprueba las propias: una plantilla ya aprobada con
+ * tres botones (confirmar / cambiar / cancelar) y variables nombre, fecha, hora.
+ * Se activa con META_FALLBACK_TEMPLATE (p. ej. "recordatorio_cita") y META_FALLBACK_TEMPLATE_LANG.
+ */
+const FALLBACK_KEYS: TemplateKey[] = ["recordatorio_24h", "cita_creada", "cita_reprogramada"];
+
+function fallbackTemplate() {
+  const name = process.env.META_FALLBACK_TEMPLATE;
+  return name ? { name, language: process.env.META_FALLBACK_TEMPLATE_LANG ?? "es_ES" } : null;
+}
+
+function isMissingTemplate(e: unknown) {
+  return e instanceof WhatsAppError && (e.code === 132001 || /does not exist/i.test(e.message));
+}
 
 type Db = SupabaseClient<Database>;
 type Appt = Database["public"]["Tables"]["appointments"]["Row"] & {
@@ -50,6 +66,28 @@ export async function sendAppointmentTemplate(db: Db, a: Appt, key: TemplateKey,
     await recordOutgoing(db, a, key, body, waId);
     return waId;
   } catch (e) {
+    const fallback = fallbackTemplate();
+    if (fallback && FALLBACK_KEYS.includes(key) && isMissingTemplate(e)) {
+      const fbBody = `Hola ${vars.nombre}, te recordamos tu cita el ${vars.fecha} a las ${vars.hora}. ¿Puedes asistir?`;
+      try {
+        const waId = await sendTemplate({
+          to: a.client.phone,
+          name: fallback.name,
+          language: fallback.language,
+          components: [
+            { type: "body", parameters: [vars.nombre, vars.fecha, vars.hora].map((text) => ({ type: "text", text })) },
+            { type: "button", sub_type: "quick_reply", index: "0", parameters: [{ type: "payload", payload: BUTTON_PAYLOAD.confirm(a.id) }] },
+            { type: "button", sub_type: "quick_reply", index: "1", parameters: [{ type: "payload", payload: BUTTON_PAYLOAD.reschedule(a.id) }] },
+            { type: "button", sub_type: "quick_reply", index: "2", parameters: [{ type: "payload", payload: BUTTON_PAYLOAD.cancel(a.id) }] },
+          ],
+        });
+        await recordOutgoing(db, a, fallback.name, fbBody, waId);
+        return waId;
+      } catch (e2) {
+        await recordOutgoing(db, a, fallback.name, fbBody, null, e2 instanceof Error ? e2.message : String(e2));
+        throw e2;
+      }
+    }
     await recordOutgoing(db, a, key, body, null, e instanceof Error ? e.message : String(e));
     throw e;
   }
